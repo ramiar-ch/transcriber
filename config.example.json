@@ -1,0 +1,22 @@
+{
+  "port": 17321,
+  "storage_dir": "~/MeetTranscripts",
+  "retention_days": 90,
+  "delete_transcripts": false,
+  "keep_wav": false,
+  "whisper_bin": "whisper-cli",
+  "whisper_model": "medium.en",
+  "models_dir": "~/.meet-transcriber/models",
+  "ffmpeg_bin": "ffmpeg",
+  "language": "en",
+  "whisper_threads": 0,
+  "whisper_use_gpu": true,
+  "initial_prompt": "English one-to-one lesson. A tutor and a student talking.",
+  "notion_token": "",
+  "notion_transcripts_db_id": "",
+  "notion_students_db_id": "",
+  "notion_parent_page_id": "",
+  "students_title_property": "Student",
+  "students_link_property": "Lesson Link",
+  "helper_token": ""
+}

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <title>Meet Lesson Transcriber</title>
+    <link rel="stylesheet" href="styles.css" />
+    <style>
+      body { width: 340px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="mark" aria-hidden="true"></div>
+        <div>
+          <h1>Lesson Transcriber</h1>
+          <p class="muted" id="helper">Checking the helper…</p>
+        </div>
+      </header>
+      <section class="panel" id="panel"></section>
+      <footer>
+        <p class="note">Tell your student the lesson is being recorded before you press Start.</p>
+        <p class="muted">Headphones keep the student’s voice from being picked up twice.</p>
+        <button class="secondary" id="settings" type="button">Settings</button>
+      </footer>
+    </div>
+    <script src="shared.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

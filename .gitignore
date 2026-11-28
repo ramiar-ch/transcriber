@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.Python
+.venv/
+venv/
+.DS_Store
+config.json
+*.webm
+*.wav
+*.part
+.meet-transcriber/
+helper.log
+.pytest_cache/
+node_modules/
+chrome-profile/
