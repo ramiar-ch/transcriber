@@ -71,7 +71,7 @@ Statuses: `recording → finalizing → transcribing → saving → done | error
 | Check setup | `./scripts/doctor.sh` | unverified — needs live config |
 | Python tests | `PYTHONPATH=helper /opt/homebrew/bin/python3.12 -m unittest discover -s helper/tests` | verified — 44 tests OK |
 | Extension tests | `node --test extension/shared.test.js` | verified — 4/4 pass |
-| All tests | `./scripts/run-tests.sh` | failing — uses system `python3` (3.9.6); `notion_api.py` `bytes \| None` needs 3.10+ |
+| All tests | `./scripts/run-tests.sh` (prefers Homebrew `python3.12`, falls back to `python3`) | verified — 44 Python + 4 extension tests pass |
 | CLI help | `PYTHONPATH=helper python3 -m meet_transcriber --help` | verified |
 | Lint / build | — | none configured |
 

@@ -12,9 +12,9 @@
 - Build / lint: none configured
 
 ## Testing
-- Python: `PYTHONPATH=helper /opt/homebrew/bin/python3.12 -m unittest discover -s helper/tests`
-- Extension: `node --test extension/shared.test.js`
-- `./scripts/run-tests.sh` runs both but uses system `python3`; it fails on Python 3.9.
+- Run all: `./scripts/run-tests.sh` (picks Homebrew `python3.12` like `start-helper.sh`)
+- Python only: `PYTHONPATH=helper /opt/homebrew/bin/python3.12 -m unittest discover -s helper/tests`
+- Extension only: `node --test extension/shared.test.js`
 - Test pattern: `helper/tests/test_*.py` (unittest classes), `extension/*.test.js`
 - Tests use fakes (`FakeTranscriber`, `FakeNotion`, `fake_prepare`); no Notion account or Whisper model needed.
 
