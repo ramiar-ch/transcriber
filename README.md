@@ -108,6 +108,8 @@ Chrome needs to be version 116 or newer. On a Mac that is current, it already is
 
 The first time you record, Chrome asks for the microphone. macOS may ask as well: **System Settings → Privacy & Security → Microphone**, and turn Chrome on.
 
+The recorder only ever uses the Mac’s built-in microphone. It will not use an iPhone (Continuity Camera), AirPods, or any other microphone, even if macOS or Chrome prefers one of them. Headphones are still fine for listening; they only affect what you hear, not what is recorded.
+
 You do not need to change the extension settings unless you edited `port` or `helper_token` in the config file. The extension already looks for `http://127.0.0.1:17321`.
 
 ## 4. Record a lesson
@@ -198,6 +200,8 @@ The lesson id is in the lesson folder name (the last block of letters and number
 **The extension says the helper is not running.** Same as above. Also check the extension settings if you changed the port.
 
 **Chrome never asks for the microphone.** A small window titled “Allow the microphone” should appear. Press **Allow microphone**. If macOS blocked Chrome, turn it on under System Settings → Privacy & Security → Microphone.
+
+**It says it could not find the built-in microphone.** Check that Chrome is turned on under System Settings → Privacy & Security → Microphone. The recorder only uses the Mac’s built-in microphone, so this Mac needs one — a MacBook has it; a Mac without a built-in microphone cannot record.
 
 **I cannot hear the student after pressing Start.** Press Stop, reload the Meet tab, and Start again. Capturing the tab mutes Meet’s own audio and this extension plays it back; a failed playback is why it would go silent.
 
