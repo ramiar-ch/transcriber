@@ -79,19 +79,18 @@ async function startCapture(message) {
     }
     throw new Error(MIC_PERMISSION_ERROR);
   }
-  {
-    const [micTrack] = micStream.getAudioTracks();
-    const settings = micTrack && micTrack.getSettings ? micTrack.getSettings() : {};
-    if (
-      !micTrack ||
-      (settings.deviceId && settings.deviceId !== mic.deviceId) ||
-      /iphone|ipad|continuity/i.test(micTrack.label || "")
-    ) {
-      stopTracks(tabStream);
-      stopTracks(micStream);
-      throw new Error(BUILT_IN_MIC_ERROR);
-    }
+  const [micTrack] = micStream.getAudioTracks();
+  const micSettings = micTrack && micTrack.getSettings ? micTrack.getSettings() : {};
+  if (
+    !micTrack ||
+    (micSettings.deviceId && micSettings.deviceId !== mic.deviceId) ||
+    /iphone|ipad|continuity/i.test(micTrack.label || "")
+  ) {
+    stopTracks(tabStream);
+    stopTracks(micStream);
+    throw new Error(BUILT_IN_MIC_ERROR);
   }
+  const micLabel = micTrack.label || mic.label || "Built-in microphone";
 
   const context = new AudioContext();
   await context.resume();
@@ -135,7 +134,7 @@ async function startCapture(message) {
     });
   }
   rotation = rotateLoop();
-  return { started: true };
+  return { started: true, micLabel };
 }
 
 async function rotateLoop() {

@@ -84,6 +84,79 @@
     return inputs.length > 0 && inputs.every((device) => !(device.label || "").trim());
   }
 
+  function statusView({ state, helperOk, meetCode }) {
+    const current = state || {};
+    const phase = current.phase || "idle";
+    const hidden = { startVisible: false, startEnabled: false, stopVisible: false };
+    if (phase === "recording" || phase === "starting") {
+      return {
+        big: "00:00:00",
+        tone: "red",
+        sub: meetCode ? `Meet · ${meetCode}` : "Google Meet",
+        ...hidden,
+        stopVisible: true,
+        banner: "",
+      };
+    }
+    if (phase === "finishing" || phase === "transcribing" || phase === "saving") {
+      const big = {
+        finishing: "Sending…",
+        transcribing: "Transcribing…",
+        saving: "Saving to Notion…",
+      }[phase];
+      return { big, tone: "amber", sub: current.warning || "", ...hidden, banner: "" };
+    }
+    if (phase === "done") {
+      return {
+        big: "Saved",
+        tone: "green",
+        sub: current.studentName || "Unmatched lesson",
+        ...hidden,
+        banner: "",
+      };
+    }
+    if (phase === "error") {
+      return {
+        big: "Error",
+        tone: "grey",
+        sub: "",
+        ...hidden,
+        banner: current.error || "The lesson could not be finished.",
+      };
+    }
+    if (!helperOk) {
+      return {
+        big: "N/A",
+        tone: "grey",
+        sub: "The helper is not running",
+        startVisible: true,
+        startEnabled: false,
+        stopVisible: false,
+        banner: "The helper isn't running on this Mac. Run scripts/start-helper.sh.",
+      };
+    }
+    if (meetCode) {
+      return {
+        big: "Ready",
+        tone: "green",
+        sub: `Meet · ${meetCode}`,
+        startVisible: true,
+        startEnabled: true,
+        stopVisible: false,
+        banner: "",
+      };
+    }
+    return {
+      big: "N/A",
+      tone: "grey",
+      sub: "No Meet tab open",
+      startVisible: true,
+      startEnabled: false,
+      stopVisible: false,
+      banner: "Open the Google Meet call, then press Start.",
+    };
+  }
+
   function formatElapsed(ms) {
     const total = Math.max(0, Math.floor(Number(ms) / 1000) || 0);
     const hours = Math.floor(total / 3600);
@@ -100,6 +173,7 @@
     normaliseHelperUrl,
     pickBuiltInMicrophone,
     micLabelsHidden,
+    statusView,
     formatElapsed,
   };
 });

@@ -18,5 +18,6 @@
   "notion_parent_page_id": "",
   "students_title_property": "Student",
   "students_link_property": "Lesson Link",
+  "send_to_notion": true,
   "helper_token": ""
 }

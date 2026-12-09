@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -74,7 +75,9 @@ class ServerTests(unittest.TestCase):
             notion_token="secret_test",
             notion_transcripts_db_id="trans",
             notion_students_db_id="students",
+            config_path=self.root / "config.json",
         )
+        self.opened = []
         self.notion = FakeNotion()
         self.store = Store(self.config.storage_dir)
         self.pipeline = Pipeline(
@@ -85,7 +88,7 @@ class ServerTests(unittest.TestCase):
             prepare_audio=fake_prepare,
         )
         self.pipeline.chunk_wait_seconds = 0
-        self.app = App(self.config, self.store, self.pipeline)
+        self.app = App(self.config, self.store, self.pipeline, open_folder=lambda path: self.opened.append(Path(path)))
         self.httpd = ThreadingHTTPServer((HELPER_HOST, 0), make_handler(self.app))
         self.app.bound_port = self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
@@ -227,6 +230,138 @@ class ServerTests(unittest.TestCase):
             method="POST",
         )
         self.assertEqual(status, 409, body)
+
+    def _post_json(self, path, payload, headers=None):
+        return self.request(
+            path,
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json", **(headers or {})},
+            method="POST",
+        )
+
+    def raw_get(self, path):
+        with urllib.request.urlopen(self.url(path), timeout=5) as response:
+            return response.status, response.read().decode()
+
+    def test_get_settings_hides_secrets(self):
+        status, raw = self.raw_get("/api/settings")
+        self.assertEqual(status, 200)
+        body = json.loads(raw)
+        self.assertIn("settings", body)
+        self.assertIn("readOnly", body)
+        self.assertNotIn("secret_test", raw)
+        self.assertNotIn('"trans"', raw)
+        self.assertNotIn('"students"', raw)
+        self.assertNotIn("notion_token", raw)
+        self.assertNotIn("helper_token", raw)
+        self.assertNotIn("_db_id", raw)
+        self.assertIn("port", body["readOnly"])
+        self.assertIn("notionConfigured", body["readOnly"])
+        self.assertIn("models", body["readOnly"])
+
+    def test_post_settings_mutates_config_and_persists(self):
+        status, body = self._post_json(
+            "/api/settings",
+            {"retention_days": 45, "keep_wav": True, "whisper_threads": 4, "initial_prompt": "Piano lesson."},
+        )
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.config.retention_days, 45)
+        self.assertTrue(self.config.keep_wav)
+        self.assertEqual(self.config.whisper_threads, 4)
+        self.assertEqual(self.config.initial_prompt, "Piano lesson.")
+        saved = json.loads((self.root / "config.json").read_text())
+        self.assertEqual(saved["retention_days"], 45)
+        self.assertEqual(saved["keep_wav"], True)
+        self.assertEqual(saved["whisper_threads"], 4)
+        self.assertNotIn("secret_test", json.dumps(saved))
+
+    def test_post_settings_rejects_bad_input(self):
+        status, body = self._post_json("/api/settings", {"no_such_key": 1})
+        self.assertEqual(status, 400)
+        self.assertIn("Unknown setting", body["error"])
+        status, body = self._post_json("/api/settings", {"whisper_model": "not-a-model"})
+        self.assertEqual(status, 400)
+        status, body = self._post_json("/api/settings", {"retention_days": -3})
+        self.assertEqual(status, 400)
+        status, body = self._post_json("/api/settings", {"storage_dir": "relative/folder"})
+        self.assertEqual(status, 400)
+
+    def test_post_settings_busy_rule(self):
+        self._start()
+        status, body = self._post_json("/api/settings", {"retention_days": 10})
+        self.assertEqual(status, 409, body)
+        status, body = self._post_json("/api/settings", {"send_to_notion": False})
+        self.assertEqual(status, 200, body)
+        self.assertFalse(self.config.send_to_notion)
+
+    def test_post_settings_foreign_origin_blocked(self):
+        status, body = self.request(
+            "/api/settings",
+            data=json.dumps({"keep_wav": True}).encode(),
+            headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+            method="POST",
+        )
+        self.assertEqual(status, 403)
+
+    def test_storage_dir_change_moves_lessons(self):
+        created = self._start()
+        session_id = created["sessionId"]
+        self.request(
+            f"/api/sessions/{session_id}/finish",
+            data=json.dumps({"endedAt": "2026-07-16T00:30:00Z", "expectedChunks": 0}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        self._wait(session_id)
+        old_folder = self.store.folder(session_id)
+        new_root = self.root / "new-lessons"
+        status, body = self._post_json("/api/settings", {"storage_dir": str(new_root)})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["moved"], 1)
+        self.assertFalse(old_folder.exists())
+        self.assertTrue((new_root / old_folder.name).is_dir())
+        self.assertEqual(Path(self.config.storage_dir), new_root)
+        status, listing = self.request("/api/sessions")
+        self.assertEqual(status, 200)
+        folders = [item["folder"] for item in listing["sessions"]]
+        self.assertIn(str(new_root / old_folder.name), folders)
+
+    def test_storage_dir_collision_moves_nothing(self):
+        created = self._start()
+        session_id = created["sessionId"]
+        old_folder = self.store.folder(session_id)
+        new_root = self.root / "elsewhere"
+        (new_root / old_folder.name).mkdir(parents=True)
+        status, body = self._post_json("/api/settings", {"storage_dir": str(new_root)})
+        self.assertEqual(status, 409, body)
+        self.assertTrue(old_folder.is_dir())
+        self.assertEqual(Path(self.config.storage_dir), self.root / "lessons")
+
+    def test_send_to_notion_off_skips_notion(self):
+        self._post_json("/api/settings", {"send_to_notion": False})
+        created = self._start()
+        session_id = created["sessionId"]
+        self.request(
+            f"/api/sessions/{session_id}/chunks",
+            data=b"audio",
+            headers={"X-Chunk-Index": "0", "Content-Type": "application/octet-stream"},
+            method="POST",
+        )
+        self.request(
+            f"/api/sessions/{session_id}/finish",
+            data=json.dumps({"endedAt": "2026-07-16T00:30:00Z", "expectedChunks": 1}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        final = self._wait(session_id)
+        self.assertEqual(final["status"], "done", final)
+        self.assertEqual(final["notionStatus"], "skipped")
+        self.assertEqual(self.notion.calls, [])
+
+    def test_open_folder_uses_the_injected_callable(self):
+        status, body = self._post_json("/api/open-folder", {})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.opened, [self.config.storage_dir])
 
     def _start(self):
         status, body = self.request(
@@ -406,6 +541,89 @@ class FfmpegTests(unittest.TestCase):
             self.assertGreater(prepared.stat().st_size, first.stat().st_size)
 
 
+class ModelDownloaderTests(unittest.TestCase):
+    def _response(self, data, gate=None):
+        outer = self
+
+        class Response:
+            def __init__(self):
+                self.headers = {"Content-Length": str(len(data))}
+                self._sent = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, size=-1):
+                if gate is not None:
+                    gate.wait(5)
+                if self._sent:
+                    return b""
+                self._sent = True
+                return data
+
+        return Response()
+
+    def test_download_writes_the_model_file(self):
+        from meet_transcriber.models import ModelDownloader
+
+        with tempfile.TemporaryDirectory() as tmp:
+            payload = b"m" * 2048
+            downloader = ModelDownloader(Path(tmp), opener=lambda url: self._response(payload), min_bytes=100)
+            self.assertEqual(downloader.start("small.en"), "started")
+            for _ in range(100):
+                if downloader.progress()["state"] == "done":
+                    break
+                time.sleep(0.02)
+            progress = downloader.progress()
+            self.assertEqual(progress["state"], "done", progress)
+            self.assertEqual(progress["bytes"], len(payload))
+            self.assertEqual(progress["total"], len(payload))
+            self.assertTrue((Path(tmp) / "ggml-small.en.bin").is_file())
+            self.assertEqual(downloader.start("small.en"), "exists")
+
+    def test_too_small_download_is_an_error(self):
+        from meet_transcriber.models import ModelDownloader
+
+        with tempfile.TemporaryDirectory() as tmp:
+            downloader = ModelDownloader(Path(tmp), opener=lambda url: self._response(b"tiny"), min_bytes=100)
+            downloader.start("small.en")
+            for _ in range(100):
+                if downloader.progress()["state"] != "downloading":
+                    break
+                time.sleep(0.02)
+            progress = downloader.progress()
+            self.assertEqual(progress["state"], "error", progress)
+            self.assertIn("too small", progress["error"])
+            self.assertFalse((Path(tmp) / "ggml-small.en.bin").exists())
+            self.assertFalse((Path(tmp) / "ggml-small.en.bin.partial").exists())
+
+    def test_unknown_model_and_busy(self):
+        from meet_transcriber.models import ModelDownloader
+        from meet_transcriber.storage import StorageError
+
+        with tempfile.TemporaryDirectory() as tmp:
+            downloader = ModelDownloader(Path(tmp), opener=lambda url: self._response(b"x" * 200), min_bytes=100)
+            with self.assertRaises(ValueError):
+                downloader.start("nope")
+            gate = threading.Event()
+            slow = ModelDownloader(Path(tmp), opener=lambda url: self._response(b"x" * 200, gate=gate), min_bytes=100)
+            slow.start("small.en")
+            try:
+                for _ in range(100):
+                    if slow.progress()["state"] == "downloading":
+                        break
+                    time.sleep(0.02)
+                with self.assertRaises(StorageError) as ctx:
+                    slow.start("medium.en")
+                self.assertEqual(ctx.exception.status, 409)
+            finally:
+                gate.set()
+                slow._thread.join(5)
+
+
 class ExtensionManifestTests(unittest.TestCase):
     def test_manifest_and_files(self):
         root = Path(__file__).resolve().parents[2] / "extension"
@@ -413,18 +631,19 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertEqual(manifest["manifest_version"], 3)
         self.assertIn("tabCapture", manifest["permissions"])
         self.assertIn("offscreen", manifest["permissions"])
+        self.assertNotIn("content_scripts", manifest)
+        self.assertNotIn("options_ui", manifest)
         self.assertTrue(any("meet.google.com" in item for item in manifest["host_permissions"]))
         self.assertTrue(any("127.0.0.1" in item for item in manifest["host_permissions"]))
         for name in (
             "background.js",
             "offscreen.html",
             "offscreen.js",
-            "content.js",
             "popup.html",
             "popup.js",
+            "popup.css",
             "shared.js",
             "mic.html",
-            "options.html",
             "icons/icon128.png",
         ):
             self.assertTrue((root / name).is_file(), name)

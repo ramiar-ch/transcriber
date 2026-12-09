@@ -14,6 +14,7 @@ const EMPTY_STATE = {
   notionStatus: "",
   studentName: "",
   tabId: null,
+  micLabel: "",
 };
 
 let state = { ...EMPTY_STATE };
@@ -67,25 +68,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   };
 
-  if (message.type === "start" || message.type === "mic-granted") {
-    const tabId = message.tabId || (sender.tab && sender.tab.id);
+  if (message.type === "start") {
+    const tabId = message.tabId;
     if (!tabId) {
       sendResponse({ ok: false, error: "Open a Google Meet tab first.", state });
       return;
     }
-    // Ask for the capture id in this turn so Chrome still treats it as the click.
-    const streamPromise = chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
-    return respond(startRecording(tabId, streamPromise, message.type === "mic-granted"));
+    return respond(startRecording(tabId));
   }
   if (message.type === "stop") return respond(stopRecording());
   if (message.type === "poll") return respond(poll());
-  if (message.type === "allow-mic") {
-    const tabId = message.tabId || state.tabId;
-    return respond(openMicWindow(tabId));
-  }
+  if (message.type === "retry") return respond(retrySession());
 });
 
-async function startRecording(tabId, streamPromise, micAlreadyGranted) {
+async function startRecording(tabId) {
   if (state.phase === "recording" || state.phase === "starting" || state.phase === "finishing") {
     throw new Error("A lesson is already being recorded.");
   }
@@ -123,24 +119,24 @@ async function startRecording(tabId, streamPromise, micAlreadyGranted) {
   });
 
   await ensureOffscreen();
-  if (!micAlreadyGranted) {
-    const mic = await sendOffscreen({ type: "mic-status" });
-    if (!mic.granted) {
-      await openMicWindow(tabId);
-      await setState({
-        phase: "idle",
-        warning: "Chrome needs microphone permission so your voice is in the recording. Allow it, then press Start again.",
-      });
-      return { needsMic: true };
-    }
+  const mic = await sendOffscreen({ type: "mic-status" });
+  if (!mic.granted) {
+    await setState({
+      phase: "idle",
+      warning: "Chrome needs microphone permission so your voice is in the recording. Allow it, then press Start again.",
+    });
+    return { needsMic: true };
   }
 
+  // Only asked for after every check passes: an unused stream id would keep the
+  // tab reserved for a few seconds and break the next Start press.
   let streamId;
   try {
-    streamId = await streamPromise;
+    streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
   } catch (error) {
-    await setState({ phase: "error", error: "Chrome did not allow the Meet tab to be recorded. Press Start again from the Meet tab." });
-    throw new Error("Chrome did not allow the Meet tab to be recorded. Press Start again from the Meet tab.");
+    const message = `Chrome did not allow the Meet tab to be recorded: ${error.message}`;
+    await setState({ phase: "error", error: message });
+    throw new Error(message);
   }
 
   const startedAt = new Date().toISOString();
@@ -162,6 +158,7 @@ async function startRecording(tabId, streamPromise, micAlreadyGranted) {
       title: state.title,
     });
     if (!started.ok) throw new Error(started.error || "The recording did not start.");
+    await setState({ micLabel: started.micLabel || "" });
   } catch (error) {
     await postJson(settings, `/api/sessions/${created.sessionId}/finish`, {
       endedAt: new Date().toISOString(),
@@ -265,15 +262,13 @@ async function sendOffscreen(message) {
   throw new Error(lastError);
 }
 
-async function openMicWindow(tabId) {
-  await chrome.windows.create({
-    url: chrome.runtime.getURL(`mic.html?tabId=${encodeURIComponent(tabId || "")}`),
-    type: "popup",
-    width: 460,
-    height: 420,
-    focused: true,
-  });
-  return { opened: true };
+async function retrySession() {
+  if (!state.sessionId) return { state };
+  const settings = await helperSettings();
+  await postJson(settings, `/api/sessions/${state.sessionId}/retry`, {});
+  await setState({ phase: "transcribing", error: "" });
+  schedulePoll();
+  return { state };
 }
 
 async function helperSettings() {

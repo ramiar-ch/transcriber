@@ -3,19 +3,25 @@
   <head>
     <meta charset="utf-8" />
     <title>Allow the microphone</title>
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="popup.css" />
+    <style>
+      body { width: auto; min-height: 320px; justify-content: center; }
+    </style>
   </head>
   <body>
-    <main class="page">
+    <header>
+      <div class="logo" aria-hidden="true"></div>
       <h1>Allow the microphone</h1>
-      <p>
+    </header>
+    <div class="card" style="display:block">
+      <p style="font-size:14px;line-height:1.5">
         Your voice has to be in the recording as well as the student’s. Chrome will ask for the
         microphone. The meeting itself is not sent anywhere except to the helper on this Mac.
       </p>
-      <p class="note" style="margin: 16px 0">Tell your student the lesson is being recorded.</p>
-      <button id="allow" type="button">Allow microphone</button>
-      <p id="status" class="muted" role="status" style="margin-top: 12px"></p>
-    </main>
+      <p class="note" style="margin:14px 0">Tell your student the lesson is being recorded.</p>
+      <button class="footer-btn" id="allow" type="button">Allow microphone</button>
+      <p class="sub" id="status" role="status" style="margin-top:12px"></p>
+    </div>
     <script src="mic.js"></script>
   </body>
 </html>

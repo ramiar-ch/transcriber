@@ -25,8 +25,8 @@
 - User-facing strings are plain English aimed at a non-technical tutor.
 
 ## Project Structure
-- `extension/` — `background.js` (state), `offscreen.js` (recording + uploads, IndexedDB queue via `idb.js`), `content.js` (Meet overlay)
-- `helper/meet_transcriber/` — `server.py` (HTTP), `pipeline.py` (worker), `storage.py` (session folders), `transcribe.py` (ffmpeg/whisper), `notion_api.py`
+- `extension/` — `background.js` (state), `offscreen.js` (recording + uploads, IndexedDB queue via `idb.js`), `popup.js`/`popup.html`/`popup.css` (window UI + settings)
+- `helper/meet_transcriber/` — `server.py` (HTTP: sessions, `/api/settings`, `/api/open-folder`, `/api/models/download`), `pipeline.py` (worker), `storage.py` (session folders), `models.py` (model downloads), `transcribe.py` (ffmpeg/whisper), `notion_api.py`
 - `helper/tests/` — unittest suites
 - `scripts/` — install, start/stop, doctor, model download, Notion setup, tests
 - Details: `docs/ONBOARDING.md`

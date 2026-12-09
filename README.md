@@ -106,22 +106,24 @@ The Students columns must be named exactly `Student` and `Lesson Link`. If yours
 
 Chrome needs to be version 116 or newer. On a Mac that is current, it already is.
 
-The first time you record, Chrome asks for the microphone. macOS may ask as well: **System Settings → Privacy & Security → Microphone**, and turn Chrome on.
+The first time you press **Start recording**, the extension opens a small “Allow the microphone” tab. Press **Allow microphone** once; Chrome asks for the microphone. macOS may ask as well: **System Settings → Privacy & Security → Microphone**, and turn Chrome on.
 
 The recorder only ever uses the Mac’s built-in microphone. It will not use an iPhone (Continuity Camera), AirPods, or any other microphone, even if macOS or Chrome prefers one of them. Headphones are still fine for listening; they only affect what you hear, not what is recorded.
 
-You do not need to change the extension settings unless you edited `port` or `helper_token` in the config file. The extension already looks for `http://127.0.0.1:17321`.
+You do not need to change anything unless you edited `port` or `helper_token` in the config file. The extension already looks for `http://127.0.0.1:17321`. The ⚙ gear in the extension window opens settings: the lessons folder, how long audio is kept, the Whisper model, and the helper address.
 
 ## 4. Record a lesson
 
 1. Check [http://127.0.0.1:17321](http://127.0.0.1:17321) loads.
 2. Join the Google Meet call.
 3. **Tell the student the lesson is being recorded.**
-4. Press **Record lesson** at the top of the Meet window, or open the extension icon and press **Start recording**.
-5. A red bar stays on screen, the Meet tab title gains a dot, and the extension icon shows **REC**. You should still hear the other person. Your microphone is recorded too, but it is not played back to you.
+4. Click the extension icon and press **Start recording**. The window shows a green **Ready** when it sees the call.
+5. While recording, the window shows a red timer and the extension icon shows **REC**. You should still hear the other person. Your microphone is recorded too, but it is not played back to you.
 6. Teach the lesson. The audio is sent to the helper in short pieces, so closing the lid or a dropped connection does not throw away the whole lesson. Pieces that already arrived are on this Mac.
-7. Press **Stop**. Wait until the bar says it is writing the transcript. After that, the audio is saved and you can leave the call. An hour of English often takes a few minutes, not the full hour.
-8. The bar then says the transcript was saved. **Open in Notion** opens the page. A copy is also in Finder.
+7. Press **Stop**. Wait until the window says it is writing the transcript. After that, the audio is saved and you can leave the call. An hour of English often takes a few minutes, not the full hour.
+8. The window then says **Saved**. **Open in Notion** opens the page. **Open lessons folder** shows the copy in Finder.
+
+The **Send to Notion** switch in the window controls whether finished transcripts are sent to Notion. Turned off, lessons stay only in the lessons folder on this Mac.
 
 Use headphones if you can. Otherwise the student’s voice can leak from your speakers into the microphone and appear twice.
 
@@ -158,7 +160,7 @@ Notion pages are not deleted by this.
 
 The default model is **medium.en**. It is a good fit for an hour of conversational English: accurate enough for a lesson, and practical on an Apple Silicon Mac. It is English-only, so it will not wander into another language.
 
-To use a different model, edit `whisper_model` in the config file, then download it:
+To use a different model, pick it in the extension’s ⚙ settings — it offers a Download button if the file is not on this Mac yet — or edit `whisper_model` in the config file and download it yourself:
 
 | `whisper_model` | What to expect |
 | --- | --- |
@@ -199,11 +201,13 @@ The lesson id is in the lesson folder name (the last block of letters and number
 
 **The extension says the helper is not running.** Same as above. Also check the extension settings if you changed the port.
 
-**Chrome never asks for the microphone.** A small window titled “Allow the microphone” should appear. Press **Allow microphone**. If macOS blocked Chrome, turn it on under System Settings → Privacy & Security → Microphone.
+**Chrome never asks for the microphone.** Pressing **Allow microphone** in the extension opens a tab where Chrome asks once. If macOS blocked Chrome, turn it on under System Settings → Privacy & Security → Microphone, then press Start again.
 
 **It says it could not find the built-in microphone.** Check that Chrome is turned on under System Settings → Privacy & Security → Microphone. The recorder only uses the Mac’s built-in microphone, so this Mac needs one — a MacBook has it; a Mac without a built-in microphone cannot record.
 
 **I cannot hear the student after pressing Start.** Press Stop, reload the Meet tab, and Start again. Capturing the tab mutes Meet’s own audio and this extension plays it back; a failed playback is why it would go silent.
+
+**Settings will not save.** If a lesson is recording or still being transcribed, the helper refuses changes until it finishes — press Save again once the window says **Saved**. The Notion token itself is never in the extension; it only lives in the config file.
 
 **The student cannot hear me.** That is Meet’s own microphone, not this recorder. Check the microphone Meet is using.
 
@@ -233,7 +237,7 @@ The helper refuses to listen on anything except `127.0.0.1`. There is an optiona
 
 ## Config file
 
-The live file is `~/.meet-transcriber/config.json`. A copy with empty secrets is `config.example.json` in this project. The fields that matter day to day:
+The live file is `~/.meet-transcriber/config.json`. A copy with empty secrets is `config.example.json` in this project. Most of these fields can also be changed from the ⚙ settings in the extension window — the Notion token and helper token are the exception: secrets only ever live in the config file. The fields that matter day to day:
 
 | Field | Meaning |
 | --- | --- |
