@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import secrets
+import shutil
+import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
 
 from meet_transcriber import __version__
-from meet_transcriber.config import Config, load_config, resolve_model_path
-from meet_transcriber.constants import HELPER_HOST, TIMEZONE
+from meet_transcriber.config import Config, load_config, resolve_model_path, update_config_file
+from meet_transcriber.constants import HELPER_HOST, MODEL_FILES, TIMEZONE
 from meet_transcriber.matching import canonical_meet_url, extract_meet_code, meet_key
+from meet_transcriber.models import ModelDownloader
 from meet_transcriber.pipeline import Pipeline
 from meet_transcriber.status_page import render_status
 from meet_transcriber.storage import Session, StorageError, Store
@@ -29,7 +34,14 @@ _MAX_CHUNK = 32 * 1024 * 1024
 
 
 class App:
-    def __init__(self, config: Config, store: Store | None = None, pipeline: Pipeline | None = None):
+    def __init__(
+        self,
+        config: Config,
+        store: Store | None = None,
+        pipeline: Pipeline | None = None,
+        models: ModelDownloader | None = None,
+        open_folder=None,
+    ):
         self.config = config
         self.store = store or Store(config.storage_dir)
         if pipeline is None:
@@ -37,6 +49,10 @@ class App:
             transcriber = WhisperTranscriber(config)
             pipeline = Pipeline(config, self.store, transcriber, notion)
         self.pipeline = pipeline
+        self.models = models or ModelDownloader(config.models_dir)
+        self.open_folder = open_folder or (
+            lambda path: subprocess.run(["open", str(path)], check=False)
+        )
         self.bound_port = config.port
         self._recording_guard = threading.Lock()
 
@@ -99,6 +115,145 @@ def health_payload(config: Config, port: int) -> dict:
     }
 
 
+_SETTINGS_KEYS = {
+    "storage_dir",
+    "retention_days",
+    "delete_transcripts",
+    "keep_wav",
+    "whisper_model",
+    "initial_prompt",
+    "whisper_use_gpu",
+    "whisper_threads",
+    "send_to_notion",
+    "students_title_property",
+    "students_link_property",
+}
+_SETTINGS_BOOLS = {"delete_transcripts", "keep_wav", "whisper_use_gpu", "send_to_notion"}
+_SETTINGS_PROPERTIES = {"students_title_property", "students_link_property"}
+_BUSY_STATUSES = {"recording", "finalizing", "transcribing", "saving"}
+_SETTINGS_MODELS = ("small.en", "medium.en", "large-v3-turbo")
+
+
+def _settings_payload(app: App) -> dict:
+    config = app.config
+    return {
+        "settings": {
+            "storage_dir": str(config.storage_dir),
+            "retention_days": int(config.retention_days),
+            "delete_transcripts": bool(config.delete_transcripts),
+            "keep_wav": bool(config.keep_wav),
+            "whisper_model": config.whisper_model,
+            "initial_prompt": config.initial_prompt,
+            "whisper_use_gpu": bool(config.whisper_use_gpu),
+            "whisper_threads": int(config.whisper_threads),
+            "send_to_notion": bool(config.send_to_notion),
+            "students_title_property": config.students_title_property,
+            "students_link_property": config.students_link_property,
+        },
+        "readOnly": {
+            "port": app.bound_port,
+            "notionConfigured": config.notion_configured(),
+            "models": {
+                name: resolve_model_path(config.models_dir, name).is_file()
+                for name in _SETTINGS_MODELS
+            },
+        },
+    }
+
+
+def _helper_busy(app: App) -> bool:
+    if app.pipeline.worker.busy():
+        return True
+    return any(session.status in _BUSY_STATUSES for session in app.store.list_sessions())
+
+
+def _validate_settings(payload: dict) -> dict:
+    for key in payload:
+        if key not in _SETTINGS_KEYS:
+            raise ValueError(f"Unknown setting: {key}")
+    updates: dict = {}
+    for key, value in payload.items():
+        if key in _SETTINGS_BOOLS:
+            if not isinstance(value, bool):
+                raise ValueError(f"{key} must be true or false.")
+            updates[key] = value
+        elif key == "retention_days":
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError("retention_days must be a number of days, zero or more.")
+            updates[key] = value
+        elif key == "whisper_threads":
+            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 64:
+                raise ValueError("whisper_threads must be a number from 0 to 64. 0 means automatic.")
+            updates[key] = value
+        elif key == "whisper_model":
+            if value not in MODEL_FILES:
+                raise ValueError("whisper_model must be one of: " + ", ".join(sorted(MODEL_FILES)) + ".")
+            updates[key] = value
+        elif key == "initial_prompt":
+            if not isinstance(value, str) or len(value) > 500:
+                raise ValueError("initial_prompt must be text of at most 500 characters.")
+            updates[key] = value
+        elif key in _SETTINGS_PROPERTIES:
+            if not isinstance(value, str) or not value.strip() or len(value) > 100:
+                raise ValueError(f"{key} must be a non-empty name of at most 100 characters.")
+            updates[key] = value.strip()
+        elif key == "storage_dir":
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("The lessons folder cannot be empty.")
+            resolved = Path(os.path.expanduser(value.strip()))
+            if not resolved.is_absolute():
+                raise ValueError("The lessons folder must be a full path, like /Users/you/Lessons.")
+            updates[key] = str(resolved)
+    return updates
+
+
+def _move_lessons(app: App, new_root: Path) -> int:
+    """Move indexed lesson folders into new_root. Raises 409 on a name collision."""
+    new_root.mkdir(parents=True, exist_ok=True)
+    store = app.store
+    old_root = store.root.resolve()
+    if new_root.resolve() == old_root:
+        return 0
+    folders = [folder for folder in store._folders.values()]
+    collisions = sorted(folder.name for folder in folders if (new_root / folder.name).exists())
+    if collisions:
+        raise StorageError(
+            f"A folder named {collisions[0]} is already in the new lessons folder. Nothing was moved.",
+            status=409,
+        )
+    moved = 0
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        shutil.move(str(folder), str(new_root / folder.name))
+        moved += 1
+    store.root = new_root
+    store._index()
+    log.info("Moved %s lesson folder(s) to %s", moved, new_root)
+    return moved
+
+
+def _apply_settings(app: App, payload: dict) -> dict:
+    if set(payload) != {"send_to_notion"} and _helper_busy(app):
+        raise StorageError(
+            "A lesson is recording or being transcribed. Try again when it has finished.",
+            status=409,
+        )
+    updates = _validate_settings(payload)
+    moved = 0
+    if "storage_dir" in updates:
+        new_root = Path(updates["storage_dir"])
+        if new_root.resolve() != Path(app.config.storage_dir).resolve():
+            moved = _move_lessons(app, new_root)
+    for key, value in updates.items():
+        setattr(app.config, key, Path(value) if key == "storage_dir" else value)
+    if app.config.config_path:
+        update_config_file(Path(app.config.config_path), updates)
+    response = _settings_payload(app)
+    response["moved"] = moved
+    return response
+
+
 def _origin_allowed(origin: str, port: int) -> bool:
     if origin.startswith("chrome-extension://"):
         return True
@@ -139,6 +294,12 @@ def make_handler(app: App):
             if path == "/health":
                 self._json(200, app.health())
                 return
+            if path == "/api/settings":
+                self._json(200, _settings_payload(app))
+                return
+            if path == "/api/models/download":
+                self._json(200, app.models.progress())
+                return
             if path == "/api/sessions":
                 self._json(200, {"sessions": [self._public(session) for session in app.store.list_sessions()]})
                 return
@@ -178,6 +339,25 @@ def make_handler(app: App):
                 self._json(500, {"error": "The helper hit an unexpected problem."})
 
         def _post(self, path: str, body: bytes) -> None:
+            if path == "/api/settings":
+                payload = _json_body(body)
+                self._json(200, _apply_settings(app, payload))
+                return
+            if path == "/api/open-folder":
+                app.open_folder(app.config.storage_dir)
+                self._json(200, {"ok": True})
+                return
+            if path == "/api/models/download":
+                payload = _json_body(body)
+                name = str(payload.get("model") or "").strip()
+                if name not in MODEL_FILES:
+                    raise ValueError("Unknown model. Pick small.en, medium.en, or large-v3-turbo.")
+                if app.models.is_downloaded(name):
+                    self._json(200, {"ok": True})
+                    return
+                app.models.start(name)
+                self._json(200, {"ok": True, "state": "downloading"})
+                return
             if path == "/api/sessions":
                 payload = _json_body(body)
                 session = self._create_session(payload)

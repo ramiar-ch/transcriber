@@ -17,8 +17,8 @@ Records both sides of a Google Meet lesson on a Mac, transcribes it locally with
 ## Architecture
 ```mermaid
 flowchart TD
-  C[content.js<br/>Meet overlay + Record button] -->|runtime messages| B[background.js<br/>service worker, state, tabCapture id]
-  P[popup.js / mic.js] --> B
+  P[popup.js / popup.html<br/>window UI + settings] -->|runtime messages| B[background.js<br/>service worker, state, tabCapture id]
+  M[mic.js<br/>one-time mic permission tab] --> B
   B --> O[offscreen.js<br/>mix tab + mic, MediaRecorder, 10 s WebM pieces]
   O -->|IndexedDB queue idb.js| O
   O -->|HTTP 127.0.0.1:17321| S[server.py<br/>ThreadingHTTPServer]
@@ -32,7 +32,7 @@ flowchart TD
 - **Helper CLI**: `helper/meet_transcriber/__main__.py` — server (default), `doctor`, `setup-notion`, `retry <id>`
 - **HTTP routes**: `helper/meet_transcriber/server.py` — `make_handler()`
 - **Post-recording processing**: `helper/meet_transcriber/pipeline.py` — `Pipeline.process()`
-- **Extension**: `extension/manifest.json`, `background.js` (state machine), `offscreen.js` (recorder + uploads), `content.js` (Meet UI)
+- **Extension**: `extension/manifest.json`, `background.js` (state machine), `offscreen.js` (recorder + uploads), `popup.js`/`popup.html`/`popup.css` (window UI + settings)
 - **Shared extension helpers**: `extension/shared.js` (tested by `shared.test.js`)
 
 ## Directory Map
@@ -45,7 +45,7 @@ flowchart TD
 | `config.example.json` | Config template; live config is `~/.meet-transcriber/config.json` |
 
 ## Request Lifecycle
-1. **Start** — `POST /api/sessions` `{meetUrl, startedAt, title}`. Validated by `matching.meet_key`; 409 if another session is `recording`; `Store.create` makes the folder.
+1. **Start** — `POST /api/sessions` `{meetUrl, startedAt, title}`. Validated by `matching.meet_key`; 409 if another session is `recording`; `Store.create` makes the folder. Other endpoints: `GET`/`POST /api/settings` (live config, moves lesson folders on `storage_dir` change, 409 while busy), `POST /api/open-folder` (opens the lessons folder in Finder), `POST`/`GET /api/models/download` (`models.py` downloads Whisper models in a background thread).
 2. **Record** — `offscreen.js` mixes tab and mic audio, cuts a WebM piece every 10 s, queues it in IndexedDB (`idb.js`) and uploads `POST /api/sessions/{id}/chunks` with `X-Chunk-Index` (max 32 MB). `flushPending()` replays unsent pieces after a crash.
 3. **Stop** — `POST /api/sessions/{id}/finish` `{endedAt, expectedChunks}` → `Pipeline.request_finish` sets `finalizing` and queues the worker.
 4. **Worker** — waits ≤8 s for missing pieces → `prepare_wav` (ffmpeg) → whisper-cli (`-oj -osrt -otxt`) → writes `transcript.txt`/`transcript.json` → joins pieces into `recording.webm`.

@@ -38,6 +38,10 @@ class Worker:
             self._inflight.add(session_id)
         self._queue.put(session_id)
 
+    def busy(self) -> bool:
+        with self._guard:
+            return bool(self._inflight)
+
     def shutdown(self) -> None:
         self._queue.put(None)
         if self._thread.is_alive() and threading.current_thread() is not self._thread:
@@ -242,7 +246,15 @@ class Pipeline:
     def _save_notion(self, session_id: str, transcript_text: str) -> None:
         session = self.store.get(session_id)
         try:
-            if not self.notion.configured():
+            if not self.config.send_to_notion:
+                self.store.update(
+                    session_id,
+                    status="done",
+                    notion_status="skipped",
+                    notion_error="Sending to Notion is turned off. The transcript is saved on this Mac.",
+                )
+                self.store.log(session_id, "Transcript saved on this Mac. Sending to Notion is turned off.")
+            elif not self.notion.configured():
                 self.store.update(
                     session_id,
                     status="done",

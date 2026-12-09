@@ -3,7 +3,7 @@
   "name": "Meet Lesson Transcriber",
   "version": "1.0.0",
   "description": "Record both sides of a Google Meet lesson and send the audio to the transcriber on this Mac.",
-  "permissions": ["tabCapture", "offscreen", "storage", "tabs", "windows"],
+  "permissions": ["tabCapture", "offscreen", "storage", "tabs"],
   "host_permissions": [
     "https://meet.google.com/*",
     "http://127.0.0.1/*",
@@ -27,17 +27,5 @@
     "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
-  },
-  "content_scripts": [
-    {
-      "matches": ["https://meet.google.com/*"],
-      "js": ["shared.js", "content.js"],
-      "css": ["content.css"],
-      "run_at": "document_idle"
-    }
-  ],
-  "options_ui": {
-    "page": "options.html",
-    "open_in_tab": true
   }
 }

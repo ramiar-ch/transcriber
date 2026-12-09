@@ -39,6 +39,7 @@ class Config:
     notion_parent_page_id: str = ""
     students_title_property: str = "Student"
     students_link_property: str = "Lesson Link"
+    send_to_notion: bool = True
     helper_token: str = ""
     notion_version: str = NOTION_VERSION
     config_path: Path | None = None
@@ -108,6 +109,7 @@ def load_config(path: Path | None = None) -> Config:
         notion_parent_page_id=str(data.get("notion_parent_page_id", "")).strip(),
         students_title_property=str(data.get("students_title_property", "Student")),
         students_link_property=str(data.get("students_link_property", "Lesson Link")),
+        send_to_notion=bool(data.get("send_to_notion", True)),
         helper_token=str(data.get("helper_token", "")).strip(),
         notion_version=str(data.get("notion_version", NOTION_VERSION)),
         config_path=config_path if config_path.is_file() else config_path,
