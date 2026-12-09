@@ -62,6 +62,28 @@
     return url.origin;
   }
 
+  const PHONE_MIC = /iphone|ipad|continuity/i;
+  const BUILT_IN_MIC = /\(built-in\)|built-in microphone|macbook.*microphone/i;
+
+  function pickBuiltInMicrophone(devices) {
+    if (!Array.isArray(devices)) return null;
+    for (const device of devices) {
+      if (!device || device.kind !== "audioinput") continue;
+      const label = device.label || "";
+      if (device.deviceId === "default" || device.deviceId === "communications") continue;
+      if (/^Default - |^Communications - /.test(label)) continue;
+      if (PHONE_MIC.test(label)) continue;
+      if (BUILT_IN_MIC.test(label)) return device;
+    }
+    return null;
+  }
+
+  function micLabelsHidden(devices) {
+    if (!Array.isArray(devices)) return false;
+    const inputs = devices.filter((device) => device && device.kind === "audioinput");
+    return inputs.length > 0 && inputs.every((device) => !(device.label || "").trim());
+  }
+
   function formatElapsed(ms) {
     const total = Math.max(0, Math.floor(Number(ms) / 1000) || 0);
     const hours = Math.floor(total / 3600);
@@ -76,6 +98,8 @@
     meetKey,
     canonicalMeetUrl,
     normaliseHelperUrl,
+    pickBuiltInMicrophone,
+    micLabelsHidden,
     formatElapsed,
   };
 });

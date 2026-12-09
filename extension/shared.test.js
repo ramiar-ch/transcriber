@@ -5,7 +5,9 @@ const {
   extractMeetCode,
   formatElapsed,
   meetKey,
+  micLabelsHidden,
   normaliseHelperUrl,
+  pickBuiltInMicrophone,
 } = require("./shared.js");
 
 test("meet codes ignore query strings and case", () => {
@@ -28,4 +30,56 @@ test("elapsed time is a clock", () => {
   assert.equal(formatElapsed(0), "00:00:00");
   assert.equal(formatElapsed(1000), "00:00:01");
   assert.equal(formatElapsed(3661000), "01:01:01");
+});
+
+const BUILT_IN = { deviceId: "mba", kind: "audioinput", label: "MacBook Air Microphone (Built-in)" };
+const IPHONE = { deviceId: "iph", kind: "audioinput", label: "Ramiar’s iPhone Microphone" };
+
+test("the built-in microphone wins over the iPhone and default pseudo-device", () => {
+  const devices = [
+    { deviceId: "default", kind: "audioinput", label: "Default - Ramiar’s iPhone Microphone" },
+    IPHONE,
+    BUILT_IN,
+  ];
+  assert.equal(pickBuiltInMicrophone(devices), BUILT_IN);
+});
+
+test("an iPhone alone is never picked", () => {
+  assert.equal(pickBuiltInMicrophone([IPHONE]), null);
+});
+
+test("a renamed phone without iPhone in the label is never picked", () => {
+  const devices = [
+    { deviceId: "ph", kind: "audioinput", label: "Ramiar Phone Microphone" },
+    { deviceId: "spk", kind: "audiooutput", label: "MacBook Air Speakers" },
+  ];
+  assert.equal(pickBuiltInMicrophone(devices), null);
+});
+
+test("AirPods and USB mics lose to the built-in microphone", () => {
+  const others = [
+    { deviceId: "pods", kind: "audioinput", label: "AirPods Pro (Bluetooth)" },
+    { deviceId: "yeti", kind: "audioinput", label: "Blue Yeti (USB)" },
+  ];
+  assert.equal(pickBuiltInMicrophone([...others, BUILT_IN]), BUILT_IN);
+  assert.equal(pickBuiltInMicrophone(others), null);
+});
+
+test("non-audioinput devices are ignored", () => {
+  const devices = [
+    { deviceId: "cam", kind: "videoinput", label: "MacBook Camera (Built-in)" },
+    { deviceId: "out", kind: "audiooutput", label: "MacBook Air Speakers (Built-in)" },
+  ];
+  assert.equal(pickBuiltInMicrophone(devices), null);
+  assert.equal(pickBuiltInMicrophone([{ deviceId: "cam", kind: "videoinput", label: "MacBook Air Microphone (Built-in)" }]), null);
+});
+
+test("empty labels mean the microphone permission is not granted yet", () => {
+  const hidden = [
+    { deviceId: "a", kind: "audioinput", label: "" },
+    { deviceId: "b", kind: "audioinput", label: "" },
+  ];
+  assert.equal(micLabelsHidden(hidden), true);
+  assert.equal(micLabelsHidden([BUILT_IN, IPHONE]), false);
+  assert.equal(micLabelsHidden([{ deviceId: "cam", kind: "videoinput", label: "" }]), false);
 });

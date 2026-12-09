@@ -41,17 +41,56 @@ async function startCapture(message) {
   stopping = false;
   chunkIndex = 0;
   const tabStream = await captureTab(message.streamId);
+  const BUILT_IN_MIC_ERROR =
+    "Could not find this Mac's built-in microphone. The recorder only uses the built-in microphone and will not use an iPhone or any other microphone.";
+  const MIC_PERMISSION_ERROR =
+    "Microphone permission was blocked. Allow the microphone for Chrome, then press Start again.";
+  let devices;
+  try {
+    devices = await navigator.mediaDevices.enumerateDevices();
+  } catch (error) {
+    stopTracks(tabStream);
+    throw new Error(BUILT_IN_MIC_ERROR);
+  }
+  if (micLabelsHidden(devices)) {
+    stopTracks(tabStream);
+    throw new Error(MIC_PERMISSION_ERROR);
+  }
+  const mic = pickBuiltInMicrophone(devices);
+  if (!mic) {
+    stopTracks(tabStream);
+    throw new Error(BUILT_IN_MIC_ERROR);
+  }
   let micStream;
   try {
     micStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      audio: {
+        deviceId: { exact: mic.deviceId },
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
       video: false,
     });
   } catch (error) {
     stopTracks(tabStream);
-    throw new Error(
-      "Microphone permission was blocked. Allow the microphone for Chrome, then press Start again."
-    );
+    if (error && (error.name === "OverconstrainedError" || error.name === "NotFoundError")) {
+      throw new Error(BUILT_IN_MIC_ERROR);
+    }
+    throw new Error(MIC_PERMISSION_ERROR);
+  }
+  {
+    const [micTrack] = micStream.getAudioTracks();
+    const settings = micTrack && micTrack.getSettings ? micTrack.getSettings() : {};
+    if (
+      !micTrack ||
+      (settings.deviceId && settings.deviceId !== mic.deviceId) ||
+      /iphone|ipad|continuity/i.test(micTrack.label || "")
+    ) {
+      stopTracks(tabStream);
+      stopTracks(micStream);
+      throw new Error(BUILT_IN_MIC_ERROR);
+    }
   }
 
   const context = new AudioContext();
